@@ -1,4 +1,4 @@
-"""Jester Checker v1.0: watches the screen for the Jester (purple) and Mari (white) arrival messages.
+"""Jester Checker v1.2: watches the screen for the Jester (purple), Mari (white) and Rin (orange) arrival messages.
 
 Double-click to open. It only reads the screen; it never clicks or types in the game.
 """
@@ -62,6 +62,16 @@ def white_text(img):
     return darkest.point(lambda v: 0 if v > 190 else 255)
 
 
+def orange_text(img):
+    """Black-on-white image holding only the chat's orange (255, 136, 67) pixels."""
+    r, g, b = img.convert("RGB").split()
+    red_over_green = ImageChops.subtract(r, g).point(lambda v: 255 if v > 70 else 0)
+    green_over_blue = ImageChops.subtract(g, b).point(lambda v: 255 if v > 35 else 0)
+    bright = r.point(lambda v: 255 if v > 150 else 0)
+    mask = ImageChops.darker(ImageChops.darker(red_over_green, green_over_blue), bright)
+    return ImageChops.invert(mask)
+
+
 # Each merchant: the chat line to look for, how to pick out its text colour, and what to post.
 # Keep the message different from the phrase, or a visible Discord window would set it off.
 MERCHANTS = {
@@ -75,6 +85,11 @@ MERCHANTS = {
         "phrase": "Mari has arrived",
         "mask": white_text,
         "message": "Hmm.. Hello. I hope I have something... that catches your attention..",
+    },
+    "Rin": {
+        "phrase": "Rin has arrived",
+        "mask": orange_text,
+        "message": "Hello, stranger. I have arrived",
     },
 }
 
@@ -212,14 +227,17 @@ class App:
         self.stop = threading.Event()
         self.stop.set()
         self.alert_window = None
-        self.settings = {"watch": list(MERCHANTS), "region": None, "webhook": "", "mari_webhook": "", "user_id": "", "check_every": CHECK_EVERY}
+        self.settings = {"watch": list(MERCHANTS), "region": None, "webhook": "", "mari_webhook": "", "rin_webhook": "", "user_id": "", "check_every": CHECK_EVERY}
         try:
             with open(SETTINGS, encoding="utf-8") as f:
-                self.settings.update(json.load(f))
+                saved = json.load(f)
+            if "rin_webhook" not in saved and "watch" in saved:
+                saved["watch"].append("Rin")
+            self.settings.update(saved)
         except (OSError, ValueError):
             pass
 
-        root.title("Jester Checker v1.0")
+        root.title("Jester Checker v1.2")
         root.resizable(False, False)
         root.tk_setPalette(background=PANEL, foreground=TEXT,
                            activeBackground=BUTTON_ACTIVE, activeForeground=TEXT,
@@ -230,10 +248,12 @@ class App:
         tk.Label(frame, text="Alert me when these arrive:").grid(row=0, column=0, columnspan=2, sticky="w")
         self.watching = {}
         self.checkboxes = []
-        for column, name in enumerate(MERCHANTS):
+        row = tk.Frame(frame)
+        row.grid(row=1, column=0, columnspan=2, sticky="w", pady=(2, 10))
+        for name in MERCHANTS:
             var = self.watching[name] = tk.BooleanVar(value=name in self.settings["watch"])
-            box = tk.Checkbutton(frame, text=name, variable=var, command=self.save)
-            box.grid(row=1, column=column, sticky="w", pady=(2, 10))
+            box = tk.Checkbutton(row, text=name, variable=var, command=self.save)
+            box.pack(side="left", padx=(0, 30))
             self.checkboxes.append(box)
 
         tk.Label(frame, text="Jester webhook URL:").grid(row=2, column=0, columnspan=2, sticky="w")
@@ -244,30 +264,34 @@ class App:
         self.mari_webhook = tk.StringVar(value=self.settings["mari_webhook"])
         self.mari_webhook_entry = tk.Entry(frame, textvariable=self.mari_webhook, width=40, show="*")
         self.mari_webhook_entry.grid(row=5, column=0, columnspan=2, sticky="we", pady=(2, 4))
-        tk.Label(frame, text="Discord user ID to ping:").grid(row=6, column=0, sticky="w")
+        tk.Label(frame, text="Rin webhook URL (blank = same as Jester):").grid(row=6, column=0, columnspan=2, sticky="w")
+        self.rin_webhook = tk.StringVar(value=self.settings["rin_webhook"])
+        self.rin_webhook_entry = tk.Entry(frame, textvariable=self.rin_webhook, width=40, show="*")
+        self.rin_webhook_entry.grid(row=7, column=0, columnspan=2, sticky="we", pady=(2, 4))
+        tk.Label(frame, text="Discord user ID to ping:").grid(row=8, column=0, sticky="w")
         self.user_id = tk.StringVar(value=self.settings["user_id"])
         self.user_id_entry = tk.Entry(frame, textvariable=self.user_id, width=22)
-        self.user_id_entry.grid(row=6, column=1, sticky="we", pady=(0, 4))
+        self.user_id_entry.grid(row=8, column=1, sticky="we", pady=(0, 4))
         tk.Button(frame, text="Save and test webhooks", command=self.test_webhook).grid(
-            row=7, column=0, columnspan=2, sticky="we", pady=(0, 10))
+            row=9, column=0, columnspan=2, sticky="we", pady=(0, 10))
 
         self.area_label = tk.Label(frame)
-        self.area_label.grid(row=8, column=0, columnspan=2, sticky="w")
-        tk.Button(frame, text="Select chat area", command=self.select_area).grid(row=9, column=0, sticky="we", padx=(0, 4))
-        tk.Button(frame, text="Use whole screen", command=lambda: self.set_region(None)).grid(row=9, column=1, sticky="we")
+        self.area_label.grid(row=10, column=0, columnspan=2, sticky="w")
+        tk.Button(frame, text="Select chat area", command=self.select_area).grid(row=11, column=0, sticky="we", padx=(0, 4))
+        tk.Button(frame, text="Use whole screen", command=lambda: self.set_region(None)).grid(row=11, column=1, sticky="we")
 
-        tk.Label(frame, text="Check every (seconds):").grid(row=10, column=0, sticky="w", pady=(10, 0))
+        tk.Label(frame, text="Check every (seconds):").grid(row=12, column=0, sticky="w", pady=(10, 0))
         self.check_every = tk.StringVar(value=str(self.settings["check_every"]))
         self.interval_box = tk.Spinbox(frame, from_=1, to=300, textvariable=self.check_every, width=8)
         self.check_every.set(str(self.settings["check_every"]))  # Spinbox resets it to from_
-        self.interval_box.grid(row=10, column=1, sticky="w", pady=(10, 0))
+        self.interval_box.grid(row=12, column=1, sticky="w", pady=(10, 0))
 
         self.start_button = tk.Button(frame, text="Start watching", command=self.toggle, height=2)
-        self.start_button.grid(row=11, column=0, columnspan=2, sticky="we", pady=(12, 4))
-        tk.Button(frame, text="Test alert sound", command=self.alert).grid(row=12, column=0, columnspan=2, sticky="we")
+        self.start_button.grid(row=13, column=0, columnspan=2, sticky="we", pady=(12, 4))
+        tk.Button(frame, text="Test alert sound", command=self.alert).grid(row=14, column=0, columnspan=2, sticky="we")
 
         self.status = tk.Label(frame, text="Not watching.", wraplength=300, justify="left")
-        self.status.grid(row=13, column=0, columnspan=2, sticky="w", pady=(10, 0))
+        self.status.grid(row=15, column=0, columnspan=2, sticky="w", pady=(10, 0))
 
         paint(frame)
         self.show_region()
@@ -277,7 +301,8 @@ class App:
         return [name for name, var in self.watching.items() if var.get()]
 
     def webhook_for(self, name):
-        own = self.mari_webhook.get().strip() if name == "Mari" else ""
+        boxes = {"Mari": self.mari_webhook, "Rin": self.rin_webhook}
+        own = boxes[name].get().strip() if name in boxes else ""
         return own or self.webhook.get().strip()
 
     def interval(self):
@@ -294,6 +319,7 @@ class App:
         self.settings.pop("phrase", None)
         self.settings["webhook"] = self.webhook.get().strip()
         self.settings["mari_webhook"] = self.mari_webhook.get().strip()
+        self.settings["rin_webhook"] = self.rin_webhook.get().strip()
         self.settings["user_id"] = self.user_id.get().strip()
         try:
             with open(SETTINGS, "w", encoding="utf-8") as f:
@@ -320,7 +346,7 @@ class App:
     def test_webhook(self):
         self.save()
         if not self.chosen():
-            self.status.config(text="Check Jester or Mari first.")
+            self.status.config(text="Check a merchant first.")
             return
         if not all(self.webhook_for(name) for name in self.chosen()):
             self.status.config(text="Paste a webhook URL first.")
@@ -385,7 +411,7 @@ class App:
     def toggle(self):
         if self.stop.is_set():
             if not self.chosen():
-                self.status.config(text="Check Jester or Mari first.")
+                self.status.config(text="Check a merchant first.")
                 return
             self.save()
             self.stop = threading.Event()
@@ -393,6 +419,7 @@ class App:
                 box.config(state="disabled")
             self.webhook_entry.config(state="disabled")
             self.mari_webhook_entry.config(state="disabled")
+            self.rin_webhook_entry.config(state="disabled")
             self.user_id_entry.config(state="disabled")
             self.interval_box.config(state="disabled")
             self.start_button.config(text="Stop watching")
@@ -404,6 +431,7 @@ class App:
                 box.config(state="normal")
             self.webhook_entry.config(state="normal")
             self.mari_webhook_entry.config(state="normal")
+            self.rin_webhook_entry.config(state="normal")
             self.user_id_entry.config(state="normal")
             self.interval_box.config(state="normal")
             self.start_button.config(text="Start watching")
@@ -459,7 +487,7 @@ class App:
 
     def alert(self, name=None):
         win = self.alert_window = tk.Toplevel(self.root)
-        win.title("Jester Checker v1.0")
+        win.title("Jester Checker v1.2")
         win.attributes("-topmost", True)
         body = harlequin(win)
         tk.Label(body, text=f"Spotted on screen:\n{MERCHANTS[name]['phrase']}" if name else "Test alert", font=("Segoe UI", 18, "bold"),

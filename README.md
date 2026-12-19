@@ -1,6 +1,6 @@
-# Jester Checker v1.0
+# Jester Checker v1.2
 
-Watches your screen for the Jester and Mari arrival messages in chat, then alerts you and can ping you on Discord with a screenshot.
+Watches your screen for the Jester, Mari and Rin arrival messages in chat, then alerts you and can ping you on Discord with a screenshot.
 
 It only reads your screen. It never clicks or types in the game.
 
@@ -13,9 +13,9 @@ It only reads your screen. It never clicks or types in the game.
 
 ## Setup
 
-1. Tick **Jester**, **Mari** or both.
+1. Tick any of **Jester**, **Mari** and **Rin**.
 2. Click **Select chat area** and drag a box around the chat.
-3. Optional: paste your Discord webhook URL (and a second one for Mari), and your Discord user ID to be pinged.
+3. Optional: paste your Discord webhook URL (Mari and Rin can each have their own), and your Discord user ID to be pinged.
 4. Click **Save and test webhooks**.
 5. Set how often to check, then click **Start watching**.
 
